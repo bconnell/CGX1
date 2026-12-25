@@ -20,11 +20,14 @@ This directory contains the public engineering documentation for CGX 1. The docu
 | Document | Scope | Start here when |
 |---|---|---|
 | [ISA and Execution Model](ISA.md) | Native wave model, registers, instruction encoding, ordering, faults | You are writing RTL, an assembler, compiler or debugger |
+| [Decoded Control Flow](CONTROL_FLOW.md) | Per-wave PC/live/active state, decoded branch joins, calls/returns, loops and termination | You are implementing post-decode control state or integrating it with workgroup issue |
+| [Instruction Fetch and CU PC Integration](INSTRUCTION_FETCH.md) | Per-wave request identity, ready/valid instruction transport, response retention, fault/kill drain, vector decode handoff and accepted PC advance | You are integrating instruction memory with the CU workgroup frontend |
 | [Matrix Engine Architecture](MATRIX_ENGINE.md) | Numeric behavior, M16N16 tile shapes, wave32 fragment mapping, Matrix opcodes, register-interface schedule, input/output staging, modulo-8 bank classes, per-wave scoreboard behavior, signed INT8 arithmetic/path integration and one-wave engine shell, pipeline timing, reduction order, and dense-rate targets | You are implementing matrix RTL, compiler lowering or API exposure |
 | [Graphics Pipeline](GRAPHICS_PIPELINE.md) | Multi-tile geometry, rasterization, render ownership, depth and presentation | You are implementing the graphics front/back end |
 | [Texture and Compression](TEXTURE_COMPRESSION.md) | Samplers, filtering, format decode and lossless surface compression | You are implementing texture or memory-bandwidth logic |
 | [Chiplet Fabric](CHIPLET_FABRIC.md) | Tile topology, coherence, bandwidth budget, reliability and QoS | You are designing package links or cache coherence |
 | [Virtual Memory](VIRTUAL_MEMORY.md) | GPU address spaces, page tables, faults, residency and optional ATS/PASID | You are implementing memory management |
+| [CU Shared/Local Memory](SHARED_LOCAL_MEMORY.md) | Workgroup-scoped local regions, banked wave32 dword access, reference/RTL status | You are implementing the first CU-local memory path |
 | [Scheduling and Preemption](SCHEDULING_PREEMPTION.md) | Hardware queues, priorities, preemption, watchdog and reset domains | You are implementing command processing or recovery |
 | [Power Management](POWER_MANAGEMENT.md) | Per-tile DVFS, gating, board budgets, transitions and fault isolation | You are implementing tile power policy or controller logic |
 

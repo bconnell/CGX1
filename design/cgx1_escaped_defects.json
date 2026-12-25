@@ -1,0 +1,310 @@
+{
+  "schema_version": 1,
+  "records": [
+    {
+      "id": "release-ndebug-expectations-vacuous",
+      "origin": "Identified by the 2026-10-04 gate-hardening addendum.",
+      "failure_mode": "C/C++ runtime assert expressions disappear under NDEBUG, allowing Release CTest to pass without checking expected results.",
+      "regressions": [
+        {
+          "path": "scripts/tests/test_release_test_checks.py",
+          "needle": "test_scanner_rejects_runtime_assert_condition"
+        },
+        {
+          "path": "source/testing/release_test_check_failure_probe.cpp",
+          "needle": "argc == 0 && \"intentional Release/NDEBUG failure probe\""
+        },
+        {
+          "path": "scripts/prove_release_test_check_failure.py",
+          "needle": "Confirmed: Release/NDEBUG CTest observes the intentional always-on check failure."
+        }
+      ],
+      "gates": [
+        {
+          "path": "scripts/check_release_test_checks.py",
+          "needle": "CGX1_TEST_CHECK"
+        },
+        {
+          "path": "scripts/validate_windows.ps1",
+          "needle": "Prove Release test expectations remain active"
+        }
+      ]
+    },
+    {
+      "id": "hosted-validation-sha-misattribution",
+      "origin": "Identified during exact-candidate evidence hardening.",
+      "failure_mode": "A recorded workflow result can be attributed to a candidate whose exact head SHA or conclusion does not match.",
+      "regressions": [
+        {
+          "path": "scripts/tests/test_validation_evidence.py",
+          "needle": "test_hosted_runs_must_match_the_recorded_candidate"
+        },
+        {
+          "path": "scripts/tests/test_validation_evidence.py",
+          "needle": "test_live_run_result_must_match_the_evidence_ledger"
+        }
+      ],
+      "gates": [
+        {
+          "path": "scripts/validate_evidence.py",
+          "needle": "validate_live_workflow_runs"
+        }
+      ]
+    },
+    {
+      "id": "rtl-compile-only-top-overstated-as-simulated",
+      "origin": "Identified by the validation gate-hardening addendum and current RTL inventory audit.",
+      "failure_mode": "A compile-only composition can be reported as simulated even though no bounded vvp command executed it.",
+      "regressions": [
+        {
+          "path": "scripts/tests/test_rtl_inventory.py",
+          "needle": "test_compile_only_composition_cannot_be_claimed_simulated"
+        },
+        {
+          "path": "design/cgx1_rtl_validation_inventory.json",
+          "needle": "intentionally compile-only"
+        }
+      ],
+      "gates": [
+        {
+          "path": "scripts/validate_rtl_inventory.py",
+          "needle": "important composed-top obligations were removed or changed"
+        }
+      ]
+    },
+    {
+      "id": "completeness-branch-divergence-and-unpublished-distance",
+      "origin": "Identified by the current branch-management correction.",
+      "failure_mode": "A long-running local commit chain can drift behind or diverge from the canonical remote completeness branch before publication.",
+      "regressions": [
+        {
+          "path": "scripts/tests/test_branch_state.py",
+          "needle": "test_unexplained_remote_advance_fails_publication_preflight"
+        },
+        {
+          "path": "scripts/tests/test_branch_state.py",
+          "needle": "test_large_unpublished_distance_fails_closed"
+        }
+      ],
+      "gates": [
+        {
+          "path": "scripts/check_branch_state.py",
+          "needle": "publication_preflight_errors"
+        }
+      ]
+    },
+    {
+      "id": "first-party-rtl-module-not-covered-by-executable-inventory",
+      "origin": "Found while implementing the required source-complete RTL inventory.",
+      "failure_mode": "A first-party RTL module can remain absent from every compile or simulation gate without being noticed.",
+      "regressions": [
+        {
+          "path": "scripts/tests/test_rtl_inventory.py",
+          "needle": "test_inventory_must_cover_every_production_module_source"
+        },
+        {
+          "path": "source/rtl/tests/cgx1_matrix_vector_issue_arbiter_tb.sv",
+          "needle": "issue arbiter case=%0d"
+        }
+      ],
+      "gates": [
+        {
+          "path": "scripts/validate_rtl_inventory.py",
+          "needle": "first-party RTL module is not compiled by any inventory entry"
+        }
+      ]
+    },
+    {
+      "id": "randomized-failure-without-replay-context",
+      "origin": "Identified by the current validation-gate addendum.",
+      "failure_mode": "A randomized scheduling or barrier failure can lack the fixed seed and iteration/state needed to replay it.",
+      "regressions": [
+        {
+          "path": "source/testing/cgx1_test_context.hpp",
+          "needle": "WriteRandomTestFailureContext"
+        },
+        {
+          "path": "source/rtl/tests/cgx1_compute_workgroup_execution_frontend_tb.sv",
+          "needle": "randomized barrier residency failure seed=%08x iteration=%0d state=%08x"
+        }
+      ],
+      "gates": [
+        {
+          "path": "scripts/validate_rtl_inventory.py",
+          "needle": "compiler timeout/captured-log wrapper is missing or unbounded"
+        }
+      ]
+    },
+    {
+      "id": "invalid-model-constructor-preallocates-memory",
+      "origin": "Found during the 2026-10-31 horizontal CGX1 resource-safety audit.",
+      "failure_mode": "CU-local shared-memory model can allocate a multi-gigabyte backing vector before validating invalid capacity, bank count, or workgroup-context parameters.",
+      "regressions": [
+        {
+          "path": "source/memory/shared_local_memory_tests.cpp",
+          "needle": "TestInvalidConstructorInputsDoNotAllocateBeforeValidation"
+        }
+      ],
+      "gates": [
+        {
+          "path": "source/memory/CMakeLists.txt",
+          "needle": "add_test(NAME cgx1_shared_local_memory_checks COMMAND cgx1_shared_local_memory_tests)"
+        },
+        {
+          "path": "source/memory/shared_local_memory.hpp",
+          "needle": "ValidateConstructorParameters"
+        },
+        {
+          "path": "scripts/check_design_consistency.ps1",
+          "needle": "storage_(ValidateConstructorParameters("
+        }
+      ]
+    },
+    {
+      "id": "unknown-workgroup-fault-response-resource-exhaustion",
+      "origin": "Found during the 2026-10-31 CU-local memory reference adversarial resource review.",
+      "failure_mode": "Unique invalid workgroup and wave IDs can enqueue unlimited accepted fault responses and transaction-owner map entries even when resident workgroup capacity is finite.",
+      "regressions": [
+        {
+          "path": "source/memory/shared_local_memory_tests.cpp",
+          "needle": "TestOutstandingFaultResponseCapacityAndRecovery"
+        }
+      ],
+      "gates": [
+        {
+          "path": "source/memory/CMakeLists.txt",
+          "needle": "add_test(NAME cgx1_shared_local_memory_checks COMMAND cgx1_shared_local_memory_tests)"
+        },
+        {
+          "path": "source/memory/shared_local_memory.hpp",
+          "needle": "SubmitStatus::OutstandingCapacityUnavailable"
+        }
+      ]
+    },
+    {
+      "id": "fetched-control-dispatcher-slot-width-truncation",
+      "origin": "Found during 2026-10-31 control-flow parameter edge review after fetched CALL/RETURN integration.",
+      "failure_mode": "A manually undersized resident wave-slot output width can truncate a valid slot index and consume/control the wrong wave when RESIDENT_WAVE_SLOTS is not a power of two.",
+      "regressions": [
+        {
+          "path": "source/rtl/tests/cgx1_provisional_control_instruction_dispatch_invalid_param_tb.sv",
+          "needle": "dispatcher accepted an undersized wave-slot index"
+        }
+      ],
+      "gates": [
+        {
+          "path": "source/rtl/cgx1_provisional_control_instruction_dispatch.sv",
+          "needle": "provisional control dispatcher wave-slot width is too small"
+        },
+        {
+          "path": "scripts/validate_rtl.sh",
+          "needle": "fetched control dispatcher invalid-parameter diagnostic was missing"
+        }
+      ]
+    },
+    {
+      "id": "vgpr-model-dimension-preallocation-resource-exhaustion",
+      "origin": "Found during the 2026-10-31 cross-subsystem CGX1 memory-safety review.",
+      "failure_mode": "VGPR pool wave-slot metadata or physical VGPR rows could allocate unbounded host memory before invalid or excessive model dimensions are rejected.",
+      "regressions": [
+        {
+          "path": "source/matrix/vgpr_pool_tests.cpp",
+          "needle": "PooledVgprStorage belowBudget(1U, storageRowFootprint - 1U)"
+        },
+        {
+          "path": "source/matrix/vgpr_pool_tests.cpp",
+          "needle": "ResidentWaveVgprPool excessiveSlots(64U, 128U, 32U)"
+        }
+      ],
+      "gates": [
+        {
+          "path": "source/matrix/CMakeLists.txt",
+          "needle": "add_test(NAME cgx1_matrix_vgpr_pool_checks COMMAND cgx1_matrix_vgpr_pool_tests)"
+        },
+        {
+          "path": "source/matrix/cgx1_matrix_vgpr_pool.hpp",
+          "needle": "ValidatedStorageRows(physicalRows, maximumHostBackingBytes)"
+        },
+        {
+          "path": "source/matrix/cgx1_matrix_vgpr_pool.hpp",
+          "needle": "ValidatedWaveSlots("
+        },
+        {
+          "path": "scripts/check_design_consistency.ps1",
+          "needle": "registers_(ValidatedStorageRows("
+        }
+      ]
+    },
+    {
+      "id": "cu-other-state-resource-addition-wraparound",
+      "origin": "Found during the 2026-10-31 numerical-width and resource-admission audit.",
+      "failure_mode": "Other workgroup-state usage was narrowed to 32 bits; addition of an admitted UINT32_MAX demand and a new unit wrapped to zero, permitting a second workgroup that exceeds its declared CU resource limit.",
+      "regressions": [
+        {
+          "path": "source/model/workgroup_scheduler_tests.cpp",
+          "needle": "otherOverflow.UsedOtherWorkgroupUnits() == maxResourceUnits"
+        },
+        {
+          "path": "source/model/workgroup_scheduler_tests.cpp",
+          "needle": "== AdmissionFailure::OtherWorkgroupStateUnavailable"
+        }
+      ],
+      "gates": [
+        {
+          "path": "source/model/workgroup_scheduler.hpp",
+          "needle": "std::uint64_t UsedOtherWorkgroupUnits() const noexcept"
+        },
+        {
+          "path": "source/model/CMakeLists.txt",
+          "needle": "cgx1_workgroup_scheduler_tests"
+        }
+      ]
+    },
+    {
+      "id": "rtl-module-inventory-artifact-order-diagnostic",
+      "origin": "A fetched-Control dispatcher negative test was registered out of order on the 2026-10-31 candidate; the hosted validator rejected it but only reported a generic module mismatch.",
+      "failure_mode": "A correct new RTL negative test can be blocked by a module inventory ordering error, while the generic diagnostic hides the exact affected module and artifact list.",
+      "regressions": [
+        {
+          "path": "scripts/tests/test_rtl_inventory.py",
+          "needle": "test_misordered_module_artifacts_report_the_exact_owner"
+        },
+        {
+          "path": "scripts/tests/test_rtl_inventory.py",
+          "needle": "test_missing_module_artifact_identifies_expected_output"
+        }
+      ],
+      "gates": [
+        {
+          "path": "scripts/validate_rtl_inventory.py",
+          "needle": "module validation artifact order mismatch"
+        },
+        {
+          "path": "scripts/validate_rtl_inventory.py",
+          "needle": "module validation artifact drift:"
+        }
+      ]
+    },
+    {
+      "id": "control-reference-stabilization-depth-arithmetic-wrap",
+      "origin": "Found during the 2026-10-31 cross-subsystem configured-limit arithmetic audit.",
+      "failure_mode": "A very large legal configured control-stack depth multiplies by three in size_t, overflows the stabilization loop bound, and incorrectly faults a valid divergent wave during join/deferred-path resumption.",
+      "regressions": [
+        {
+          "path": "source/control/tests.cpp",
+          "needle": "TestExtremeControlDepthDoesNotCorruptJoins"
+        }
+      ],
+      "gates": [
+        {
+          "path": "source/control/cgx1_wave_control.hpp",
+          "needle": "std::min(limits.controlDepth, state.controlStack.size())"
+        },
+        {
+          "path": "source/control/CMakeLists.txt",
+          "needle": "cgx1_control_flow_checks"
+        }
+      ]
+    }
+  ]
+}

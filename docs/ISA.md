@@ -1,6 +1,6 @@
 # CGX 1 Instruction Set and Execution Model
 
-[Documentation index](README.md) · [Engineering specification](ENGINEERING_SPEC.md) · [Matrix engine precision](MATRIX_ENGINE.md) · [Virtual memory](VIRTUAL_MEMORY.md) · [Scheduling and preemption](SCHEDULING_PREEMPTION.md)
+[Documentation index](README.md) · [Engineering specification](ENGINEERING_SPEC.md) · [Instruction fetch](INSTRUCTION_FETCH.md) · [Matrix engine precision](MATRIX_ENGINE.md) · [Virtual memory](VIRTUAL_MEMORY.md) · [Scheduling and preemption](SCHEDULING_PREEMPTION.md)
 
 This document defines the first software-visible execution contract for CGX 1. It is an architecture target, not fabricated silicon behavior.
 
@@ -45,7 +45,7 @@ Base word:
 
 The three 8-bit operand fields can address the 256-entry vector namespace directly. Scalar formats validate the operand against the smaller scalar namespace. Control, branch, immediate, and memory formats reinterpret operand fields as specified by their instruction class.
 
-The 4-bit opcode is a major opcode within its class. Class value 15 is reserved for encodings that need an expanded opcode space or other extended format. The base encoder rejects undefined classes and opcode values outside 0-15 rather than silently aliasing them. The public executable encoder/decoder in [`source/isa/cgx1_isa.hpp`](../source/isa/cgx1_isa.hpp) implements this base field contract.
+The 4-bit opcode is a major opcode within its class. Class value 15 is reserved for encodings that need an expanded opcode space or other extended format. The base encoder rejects undefined classes and opcode values outside 0-15 rather than silently aliasing them. The public executable encoder/decoder in [`source/isa/cgx1_isa.hpp`](../source/isa/cgx1_isa.hpp) implements this base field contract. The RTL workgroup fetch path also exposes class, opcode, destination, source 0, and source 1 for non-vector words using these same base fields; class-specific operand meanings and extension-word rules remain open for their handlers.
 
 ## Instruction classes
 
@@ -62,13 +62,47 @@ The 4-bit opcode is a major opcode within its class. Class value 15 is reserved 
 | Conversion | Pack, unpack and numeric format conversion |
 | System | Queue, fault, debug, timing and privileged operations |
 
-Unsupported or reserved opcode combinations raise an illegal-instruction fault; they must not execute as an undocumented alias.
+Unsupported or reserved opcode combinations must raise an illegal-instruction fault; they must not execute as an undocumented alias. The current fetched-word boundary has class-specific behavior only for the provisional Control encodings below; other unimplemented words remain on the external handler boundary.
+
+### Provisional fetched Control operations
+
+| Class | Opcode | Operation | Operand fields |
+|---:|---:|---|---|
+| `0x3` Control | `0x0` | `TERMINATE` the currently active lanes through the existing wave control-flow transition | Destination, source 0, and source 1 are ignored |
+| `0x3` Control | `0x1` | Unconditional branch of the currently active lanes to `instruction PC + 4 + sign_extend(destination:source0:source1)` | The three 8-bit fields form a signed 24-bit byte displacement |
+| `0x3` Control | `0x2` | CALL to the signed 24-bit `PC + 4`-relative target, saving `PC + 4` | The three fields are the signed displacement; call depth is bounded |
+| `0x3` Control | `0x3` | RETURN to the top saved call-stack PC | Operand fields are ignored; crossing an active split's saved call depth faults |
+
+These mappings are provisional and are not frozen ISA assignments. Branch and call targets use byte offsets from the next instruction, must be four-byte aligned, and must remain within the 57-bit GPU virtual-address range. CALL additionally requires a valid `PC + 4` return address; invalid addresses and call-stack underflow, overflow, or protected-depth violations use existing control faults. The branch takes all currently active lanes and creates no new divergence frame. Terminated lanes leave the live mask; deferred lanes from divergence may resume through the existing reconvergence state. When no live lanes remain, the wave follows the normal terminal, barrier-membership, and quiescent resource-release lifecycle. [`cgx1_control_stream.hpp`](../source/isa/cgx1_control_stream.hpp) provides a bounded software reference, and the optional fetched-word RTL path sends all four encodings directly to the existing control-flow event interface. Other Control opcodes and all other non-vector classes remain external-handler work.
+
+### Current provisional INT32 vector subset
+
+The current RTL ALU and executable reference use the following internal opcode mapping for a small 32-bit integer vector subset:
+
+| Opcode | Operation |
+|---:|---|
+| `0x0` | ADD, modulo 2^32 |
+| `0x1` | SUB, modulo 2^32 |
+| `0x2` | AND |
+| `0x3` | OR |
+| `0x4` | XOR |
+| `0x5` | SHL, with the low five bits of each source1 lane as the shift count |
+| `0x6` | logical SHR, with the low five bits of each source1 lane as the shift count |
+| `0x7` | arithmetic SHR, with the low five bits of each source1 lane as the shift count |
+
+These mappings describe the current INT32 implementation subset and are **not frozen ISA assignments**. The executable reference in [`source/isa/cgx1_vector_semantics.hpp`](../source/isa/cgx1_vector_semantics.hpp) covers these operations, active-lane destination updates, and illegal vector opcodes. [`source/isa/cgx1_vector_stream.hpp`](../source/isa/cgx1_vector_stream.hpp) adds a bounded software step over an immutable base-word image: it fetches at the supplied 57-bit aligned PC and advances by four only after a supported vector operation executes. Other instruction classes and illegal vector opcodes leave the software-reference PC unchanged. The RTL [`cgx1_vector_instruction_word_decoder.sv`](../source/rtl/cgx1_vector_instruction_word_decoder.sv) maps Vector-class words into the existing per-wave request format and exposes generic base fields for other classes. The optional integrated [instruction-fetch boundary](INSTRUCTION_FETCH.md) captures request identity, holds per-wave responses, and connects fetched provisional vector words to the authoritative CU control-flow PC and resident execution path. Non-vector words still require class-specific external handlers; extension words, frozen opcodes, full Vector class semantics, and toolchain integration remain open.
+
+The current LSU implementation begins at an already-decoded wave request boundary. This document does not yet assign memory opcodes or define address, mask, store-data, and destination operand encodings, so the RTL slice does not establish a base-ISA memory encoding.
 
 ## Divergence and reconvergence
 
-Branches may change the active-lane mask. Divergent paths execute under masks and reconverge at compiler/runtime-defined reconvergence points.
+Branches may change the active-lane mask. The post-decode control-flow boundary maintains a 57-bit PC and live/active lane masks for each resident wave, supports explicit branch joins, call/return and structured-loop state, and advances the PC only when the decoded operation is accepted. The executable contract and current reference/RTL evidence are documented in [Decoded Control Flow](CONTROL_FLOW.md).
+
+The four provisional Control encodings above are the fetched Control opcodes currently assigned. Conditional branch, loop, mask, and predicate instruction encodings remain open. When the optional fetch path is enabled, external handlers must provide the event fields, explicit join PC, and sequential-PC metadata consumed by this boundary for those operations. Divergent paths execute under masks; software must use compiler/runtime-defined reconvergence points.
 
 Software must not assume inactive lanes make forward progress. Synchronization that requires all lanes must use subgroup or workgroup primitives rather than relying on branch timing.
+
+Workgroup barriers retain every admitted non-terminated wave on its CU through the barrier generation. Admission and release behavior are specified in [Scheduling and Preemption](SCHEDULING_PREEMPTION.md); wave-batch swapping is not part of the baseline barrier contract.
 
 ## Memory model
 

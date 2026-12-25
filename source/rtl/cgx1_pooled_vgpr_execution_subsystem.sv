@@ -23,11 +23,19 @@ module cgx1_pooled_vgpr_execution_subsystem #(
  output logic ordinary_read_response_valid,ordinary_read_address_fault,ordinary_read_uninitialized, output logic [1023:0] ordinary_read_data0,ordinary_read_data1,
  input logic ordinary_write_valid, input logic [WAVE_SLOT_WIDTH-1:0] ordinary_write_wave_slot, input logic [7:0] ordinary_write_destination, input logic [31:0] ordinary_write_lane_mask, input logic [1023:0] ordinary_write_data,
  output logic ordinary_write_ready, ordinary_write_address_fault,
+ output logic [RESIDENT_WAVE_SLOTS-1:0] allocation_reserved_bitmap, allocation_active_bitmap, allocation_sanitized_bitmap,
+ output logic [(RESIDENT_WAVE_SLOTS*ROW_WIDTH)-1:0] allocation_row_base_flat,
+ output logic [(RESIDENT_WAVE_SLOTS*9)-1:0] allocation_register_count_flat,
  output logic restore_service_waiting, restore_service_accepted
 );
  logic invalidate_valid,invalidate_ready; logic [ROW_WIDTH-1:0] invalidate_row;
  logic [RESIDENT_WAVE_SLOTS-1:0] alloc_reserved,alloc_active,alloc_sanitized;
  logic [(RESIDENT_WAVE_SLOTS*ROW_WIDTH)-1:0] alloc_base_flat; logic [(RESIDENT_WAVE_SLOTS*9)-1:0] alloc_count_flat;
+ assign allocation_reserved_bitmap=alloc_reserved;
+ assign allocation_active_bitmap=alloc_active;
+ assign allocation_sanitized_bitmap=alloc_sanitized;
+ assign allocation_row_base_flat=alloc_base_flat;
+ assign allocation_register_count_flat=alloc_count_flat;
  logic [WAVE_SLOT_WIDTH-1:0] query_slot; logic qres,qact,qsan; logic [ROW_WIDTH-1:0] qbase; logic [ROW_WIDTH:0] qrows; logic [8:0] qcount;
  assign query_slot='0;
  logic release_slot_valid,restore_same_wave,matrix_rf_same_wave,ordinary_rf_same_wave,split_same_wave;
@@ -41,8 +49,8 @@ module cgx1_pooled_vgpr_execution_subsystem #(
   .matrix_rf_active(matrix_rf_same_wave),.vector_rf_active(ordinary_rf_same_wave),.split_read_pending(split_same_wave),.restore_same_wave(restore_same_wave),.release_safe(release_guard_safe));
 
  always_comb begin
-  release_slot_valid=$unsigned(release_wave_slot)<RESIDENT_WAVE_SLOTS;
-  restore_same_wave=release_slot_valid&&restore_valid&&($unsigned(restore_wave_slot)<RESIDENT_WAVE_SLOTS)&&(restore_wave_slot==release_wave_slot);
+  release_slot_valid=int'($unsigned(release_wave_slot))<RESIDENT_WAVE_SLOTS;
+  restore_same_wave=release_slot_valid&&restore_valid&&(int'($unsigned(restore_wave_slot))<RESIDENT_WAVE_SLOTS)&&(restore_wave_slot==release_wave_slot);
   matrix_rf_same_wave=release_slot_valid&&((matrix_rf_read_valid&&matrix_rf_read_wave_slot==release_wave_slot)||(matrix_rf_write_valid&&matrix_rf_write_wave_slot==release_wave_slot));
   ordinary_rf_same_wave=release_slot_valid&&((ordinary_read_valid&&ordinary_read_wave_slot==release_wave_slot)||(ordinary_write_valid&&ordinary_write_wave_slot==release_wave_slot));
   split_same_wave=release_slot_valid&&split_pending&&(split_wave_slot==release_wave_slot);
@@ -66,7 +74,7 @@ module cgx1_pooled_vgpr_execution_subsystem #(
   .destination_base(matrix_request_d_base),.source_a_base(matrix_request_a_base),.source_b_base(matrix_request_b_base),.request_layout_legal(),.request_allocation_legal(),.request_initialized(),.request_preflight_ready(preflight_ready_raw),.gated_request_valid(gated_raw));
  always_comb begin matrix_request_preflight_ready=preflight_ready_raw; matrix_request_gated_valid=gated_raw; if(release_valid&&release_slot_valid) begin matrix_request_preflight_ready[release_wave_slot]=0; matrix_request_gated_valid[release_wave_slot]=0; end end
 
- function automatic logic slot_valid(input logic [WAVE_SLOT_WIDTH-1:0] slot); slot_valid=($unsigned(slot)<RESIDENT_WAVE_SLOTS); endfunction
+ function automatic logic slot_valid(input logic [WAVE_SLOT_WIDTH-1:0] slot); slot_valid=(int'($unsigned(slot))<RESIDENT_WAVE_SLOTS); endfunction
 
  logic restore_slot_valid_sel,restore_reserved_sel,restore_sanitized_sel;
  logic matrix_read_slot_valid_sel,matrix_read_active_sel,matrix_write_slot_valid_sel,matrix_write_active_sel;

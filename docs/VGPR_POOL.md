@@ -8,7 +8,9 @@ The pooled VGPR design separates a wave's architectural 256-VGPR namespace from 
 
 The earlier per-resident-slot VGPR RTL remains a validated logical storage boundary. It is not the physical allocation architecture.
 
-The pooled implementation now exists as executable C++ reference code and synthesizable SystemVerilog candidate RTL. The pooled RTL is wired into the repository RTL gate, but exact-revision RTL simulation evidence remains pending until the current published revision passes that gate.
+The pooled implementation exists as executable C++ reference code and synthesizable SystemVerilog candidate RTL. Local simulation, hosted workflow, and physical implementation evidence are recorded separately by candidate in `design/cgx1_validation_evidence.json`.
+
+The C++ resident-wave pool and VGPR storage model validate their dimensions before allocating host memory. Each has a configurable 64 MiB default host-backing budget. The pool accounts for wave-slot metadata and its per-row occupancy bitmap; the storage model accounts for physical-row data and validity. These are limits on the executable model's resource use, not architectural VGPR capacity, wave occupancy, or an SRAM macro specification. The tests exercise the exact storage backing boundary and rejection of undersized budgets without allocating large buffers.
 
 Nothing in this boundary freezes resident-wave occupancy, physical register-file capacity, foundry memory macros, timing, area, or power.
 
@@ -113,6 +115,6 @@ The repository RTL gate now includes behavioral testbenches for pooled restore m
 
 ## Evidence boundary
 
-The pooled RTL files are implemented and published. Their `simulation_exercised` architecture evidence remains **false** until the exact published revision passes the repository RTL workflow.
+The bounded local RTL gate simulates pooled storage, allocation, preflight, and narrower execution compositions. The complete resident INT8 plus ordinary-vector composition testbench remains compile-only because its Icarus runtime exceeds the blocking gate. The architecture simulation flags point to testbench evidence, while revision-specific hosted workflow results are recorded in `design/cgx1_validation_evidence.json`. No foundry register-file macro, timing closure, area, power, occupancy, or silicon performance is established.
 
 Even after RTL simulation passes, this boundary remains logical/synthesizable implementation evidence. It does not select a foundry register-file macro or establish timing closure, area, power, resident-wave occupancy, or fabricated-silicon performance.

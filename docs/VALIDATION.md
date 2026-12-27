@@ -55,7 +55,7 @@ The C++ model verifies:
 - queue/priorities and preferred VRAM page constants;
 - L1/shared, tile-L2, aggregate-L2, and package-cache consistency.
 
-The analytical model does not produce application speedup claims.
+The analytical reference also checks signed-count boundaries, negative and nonfinite physical inputs, finite arithmetic range, and exact target dimensions. It rejects invalid physical arguments and reports out-of-range results rather than returning overflowed counts or nonfinite values. The analytical model does not produce application speedup claims.
 
 ## 3. ISA reference
 
@@ -269,7 +269,7 @@ At the preceding CU-dispatch checkpoint based on `054c1e93bd88983e09026254c81d7d
 
 ## Bounded command-queue reference
 
-`cgx1_command_queue_runtime_checks` covers a literal provisional packet byte vector, malformed/unsupported commands including fragmented packets with reserved flags, bounded per-context rings, fragmented ingress, physical wrap, full-ring and completion-capacity backpressure, registered queue identity, scheduler retry and end-to-end terminal resource rejection, queue fault/reset, pending-work cancellation, quiescent resident cancellation, same-context duplicate submission tokens, completion correlation, incarnation-safe queue-context reuse, and deterministic randomized scheduling/reuse. The runtime feeds the existing `ComputeUnitDispatchScheduler`; it does not add another residency or resource-admission authority.
+`cgx1_command_queue_runtime_checks` covers a literal provisional packet byte vector, malformed/unsupported commands including fragmented packets with reserved flags, bounded per-context rings, fragmented ingress, physical wrap, progress past partial and dispatcher-backpressured queues across the 64-context cursor wrap, full-ring and completion-capacity backpressure, registered queue identity, scheduler retry and end-to-end terminal resource rejection, queue fault/reset, pending-work cancellation, quiescent resident cancellation, same-context duplicate submission tokens, completion correlation, incarnation-safe queue-context reuse, and deterministic randomized scheduling/reuse. The runtime feeds the existing `ComputeUnitDispatchScheduler`; it does not add another residency or resource-admission authority.
 
 At the C++ reference checkpoint based on `dcbc8f82cdb6f1454b057955a4425b68465721d0`, the full WSL CMake build and CTest suite passed 26/26. `scripts/validate_windows.ps1` passed repository hygiene, integrity, design consistency, all negative controls, and local Markdown-link checks, then stopped at CMake configuration because `cmake.exe` was unavailable on Windows PATH. The command packet remains a provisional ABI; hosted CI, command loader/compiler integration, global hardware queue management, synthesis, timing, area, power, physical implementation, and silicon evidence remain unverified.
 

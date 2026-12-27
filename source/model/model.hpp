@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Brandon Connell
 #pragma once
 
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace cgx1 {
@@ -50,74 +52,111 @@ inline constexpr int kL2MbPerTile = 16;
 inline constexpr int kL2TotalMb = 64;
 inline constexpr int kPackageCacheMb = 512;
 
+namespace detail {
+
+inline bool NonnegativeFinite(double value)
+{
+    return std::isfinite(value) && value >= 0.0;
+}
+
+inline bool PositiveFinite(double value)
+{
+    return std::isfinite(value) && value > 0.0;
+}
+
+inline double CheckedResult(double value)
+{
+    if (!std::isfinite(value))
+        throw std::overflow_error("analytical model result exceeds finite range");
+    return value;
+}
+
+inline int CheckedCountProduct(int tiles, int perTile)
+{
+    if (tiles < 0 || perTile < 0)
+        throw std::invalid_argument("hardware counts must not be negative");
+    if (perTile != 0 && tiles > std::numeric_limits<int>::max() / perTile)
+        throw std::overflow_error("hardware count exceeds int range");
+    return tiles * perTile;
+}
+
+} // namespace detail
+
 inline double Fp32PeakTflops(double lanes, double clockGhz)
 {
-    return lanes * 2.0 * clockGhz / 1000.0;
+    if (!detail::NonnegativeFinite(lanes) || !detail::PositiveFinite(clockGhz))
+        throw std::invalid_argument("lane count must be nonnegative and clock must be positive and finite");
+    // Scale the larger factor before multiplying to avoid intermediate
+    // overflow when the final TFLOPS value remains representable.
+    return detail::CheckedResult(lanes >= clockGhz
+        ? (lanes / 500.0) * clockGhz : lanes * (clockGhz / 500.0));
 }
 
 inline double TexturePeakGtex(int blocks, int samplesPerBlockPerCycle, double clockGhz)
 {
-    if (blocks <= 0 || samplesPerBlockPerCycle <= 0 || clockGhz <= 0.0)
-    {
-        throw std::invalid_argument("texture throughput inputs must be positive");
-    }
-    return static_cast<double>(blocks) * static_cast<double>(samplesPerBlockPerCycle) * clockGhz;
+    if (blocks <= 0 || samplesPerBlockPerCycle <= 0 || !detail::PositiveFinite(clockGhz))
+        throw std::invalid_argument("texture throughput inputs must be positive and finite");
+    return detail::CheckedResult(static_cast<double>(blocks)
+        * static_cast<double>(samplesPerBlockPerCycle) * clockGhz);
 }
 
 inline double FabricReadHeadroom(double fabricTbps, double memoryTbps)
 {
-    if (fabricTbps <= 0.0 || memoryTbps <= 0.0)
-    {
-        throw std::invalid_argument("bandwidth inputs must be positive");
-    }
-    return fabricTbps / memoryTbps;
+    if (!detail::PositiveFinite(fabricTbps) || !detail::PositiveFinite(memoryTbps))
+        throw std::invalid_argument("bandwidth inputs must be positive and finite");
+    return detail::CheckedResult(fabricTbps / memoryTbps);
 }
 
 inline int TotalRasterPartitions(int tiles, int perTile)
 {
-    return tiles * perTile;
+    return detail::CheckedCountProduct(tiles, perTile);
 }
 
 inline int TotalRopLanes(int tiles, int perTile)
 {
-    return tiles * perTile;
+    return detail::CheckedCountProduct(tiles, perTile);
 }
 
 inline double CoolantRiseC(double watts, double litersPerMinute)
 {
     constexpr double densityKgPerLiter = 0.997;
     constexpr double waterHeatCapacityJPerKgK = 4186.0;
-    const double kilogramsPerSecond = litersPerMinute * densityKgPerLiter / 60.0;
-    if (kilogramsPerSecond <= 0.0)
-    {
-        throw std::invalid_argument("coolant flow must be positive");
-    }
-    return watts / (kilogramsPerSecond * waterHeatCapacityJPerKgK);
+    constexpr double conversion = densityKgPerLiter * waterHeatCapacityJPerKgK / 60.0;
+    if (!detail::NonnegativeFinite(watts) || !detail::PositiveFinite(litersPerMinute))
+        throw std::invalid_argument("power must be nonnegative and coolant flow positive and finite");
+    // For enormous but finite flow, divide in two stages rather than
+    // overflowing the denominator and falsely returning zero.
+    const double rise = litersPerMinute > std::numeric_limits<double>::max() / conversion
+        ? (watts / litersPerMinute) / conversion
+        : watts / (litersPerMinute * conversion);
+    return detail::CheckedResult(rise);
 }
 
 inline double EstimatedJunctionC(const ThermalInputs& input)
 {
+    if (!std::isfinite(input.ambientC)
+        || !detail::NonnegativeFinite(input.junctionToCoolantCPerW)
+        || !detail::NonnegativeFinite(input.radiatorToAmbientCPerW))
+        throw std::invalid_argument("temperature must be finite and thermal resistance nonnegative and finite");
     const double coolantRise = CoolantRiseC(input.powerWatts, input.coolantLitersPerMinute);
-    return input.ambientC
+    return detail::CheckedResult(input.ambientC
         + input.powerWatts * input.radiatorToAmbientCPerW
         + coolantRise * 0.5
-        + input.powerWatts * input.junctionToCoolantCPerW;
+        + input.powerWatts * input.junctionToCoolantCPerW);
 }
 
 inline bool FitsTargetEnvelope(const CardGeometry& geometry)
 {
-    return geometry.lengthMm <= kTargetLengthMm
-        && geometry.heightMm <= kTargetHeightMm
-        && geometry.thicknessMm <= kTargetThicknessMm;
+    return detail::PositiveFinite(geometry.lengthMm) && geometry.lengthMm <= kTargetLengthMm
+        && detail::PositiveFinite(geometry.heightMm) && geometry.heightMm <= kTargetHeightMm
+        && detail::PositiveFinite(geometry.thicknessMm) && geometry.thicknessMm <= kTargetThicknessMm;
 }
 
 inline double PeakFp32PerWatt(double tflops, double watts)
 {
-    if (watts <= 0.0)
-    {
-        throw std::invalid_argument("power must be positive");
-    }
-    return tflops / watts;
+    if (!detail::NonnegativeFinite(tflops) || !detail::PositiveFinite(watts))
+        throw std::invalid_argument("throughput must be nonnegative and power positive and finite");
+    return detail::CheckedResult(tflops / watts);
 }
 
 } // namespace cgx1

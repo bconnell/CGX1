@@ -439,10 +439,13 @@ public:
     {
         CommandProcessResult fallback;
         bool hasFallback = false;
+        // Cursor updates select the next call's start, not the origin of
+        // this scan. Every hardware context must be examined at most once.
+        const auto scanStart = nextQueueCursor_;
         for (std::uint32_t offset = 0U; offset < kHardwareQueueContextCount; ++offset)
         {
             const auto contextId = static_cast<std::uint8_t>(
-                (static_cast<std::uint32_t>(nextQueueCursor_) + offset)
+                (static_cast<std::uint32_t>(scanStart) + offset)
                     % kHardwareQueueContextCount);
             const auto queue = queues_.find(contextId);
             if (queue == queues_.end() || queue->second.ring.UnreadBytes() == 0U)

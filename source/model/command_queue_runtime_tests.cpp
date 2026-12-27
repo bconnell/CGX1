@@ -89,6 +89,75 @@ const CommandCompletion* FindCompletion(
     return found == completions.end() ? nullptr : &*found;
 }
 
+int TestReadyQueueProgress()
+{
+    // Start at both the normal and wraparound scan positions.
+    for (const auto start : {0U, 62U})
+    {
+        ComputeUnitDispatchScheduler scheduler(Limits(), DispatchConfig());
+        CommandQueueRuntime runtime(scheduler, ProcessorConfig());
+        for (std::uint32_t offset = 0U; offset < 3U; ++offset)
+        {
+            const auto id = static_cast<std::uint8_t>((start + offset) % kHardwareQueueContextCount);
+            const auto registration = runtime.RegisterQueueContext(Context(id));
+            CHECK(registration == QueueRegistrationStatus::Registered);
+            auto packet = EncodeWorkgroupDispatchPacket(Descriptor(10U + offset));
+            if (offset < 2U)
+                packet.resize(13U);
+            const auto submitted = runtime.SubmitBytes(id, packet);
+            CHECK(submitted == SubmitCommandStatus::Accepted);
+            if (offset == 0U)
+            {
+                const auto firstPoll = runtime.ProcessOneCommand();
+                CHECK(firstPoll.status == CommandProcessStatus::Incomplete);
+            }
+        }
+        const auto processed = runtime.ProcessOneCommand();
+        CHECK(processed.status == CommandProcessStatus::Enqueued);
+        CHECK(processed.queueContextId == (start + 2U) % kHardwareQueueContextCount);
+        CHECK(processed.submissionId == 12U);
+        CHECK(runtime.PendingByteCountTotal() == 26U);
+        CHECK(runtime.CheckInvariants() && scheduler.CheckInvariants());
+    }
+    return 0;
+}
+
+int TestBackpressuredQueueDoesNotSkipReadyQueue()
+{
+    ComputeUnitDispatchScheduler scheduler(Limits(), DispatchConfig(1U));
+    CommandQueueRuntime runtime(scheduler, ProcessorConfig());
+    for (const auto id : {0U, 1U, 2U})
+    {
+        const auto registration = runtime.RegisterQueueContext(Context(static_cast<std::uint8_t>(id)));
+        CHECK(registration == QueueRegistrationStatus::Registered);
+    }
+    const auto first = EncodeWorkgroupDispatchPacket(Descriptor(20U));
+    const auto accepted = runtime.SubmitBytes(1U, first);
+    CHECK(accepted == SubmitCommandStatus::Accepted);
+    const auto enqueued = runtime.ProcessOneCommand();
+    CHECK(enqueued.status == CommandProcessStatus::Enqueued);
+    auto partial = EncodeWorkgroupDispatchPacket(Descriptor(21U));
+    partial.resize(13U);
+    const auto partialAccepted = runtime.SubmitBytes(0U, partial);
+    CHECK(partialAccepted == SubmitCommandStatus::Accepted);
+    const auto poll = runtime.ProcessOneCommand();
+    CHECK(poll.status == CommandProcessStatus::Incomplete);
+    const auto blocked = EncodeWorkgroupDispatchPacket(Descriptor(22U));
+    const auto ready = EncodeWorkgroupDispatchPacket(Descriptor(23U));
+    const auto blockedAccepted = runtime.SubmitBytes(1U, blocked);
+    CHECK(blockedAccepted == SubmitCommandStatus::Accepted);
+    const auto readyAccepted = runtime.SubmitBytes(2U, ready);
+    CHECK(readyAccepted == SubmitCommandStatus::Accepted);
+    const auto processed = runtime.ProcessOneCommand();
+    CHECK(processed.status == CommandProcessStatus::Enqueued);
+    CHECK(processed.queueContextId == 2U && processed.submissionId == 23U);
+    CHECK(runtime.InspectQueue(1U)->unreadBytes == blocked.size());
+    CHECK(runtime.InspectQueue(0U)->unreadBytes == partial.size());
+    CHECK(runtime.InspectQueue(2U)->unreadBytes == 0U);
+    CHECK(runtime.CheckInvariants() && scheduler.CheckInvariants());
+    return 0;
+}
+
 int TestPacketCodecAndValidation()
 {
     const auto golden = EncodeWorkgroupDispatchPacket(Descriptor(0x0807060504030201ULL));
@@ -1036,7 +1105,9 @@ int TestRandomizedQueueDispatchAndReuse()
 
 int main()
 {
-    if (TestPacketCodecAndValidation() != 0
+    if (TestReadyQueueProgress() != 0
+        || TestBackpressuredQueueDoesNotSkipReadyQueue() != 0
+        || TestPacketCodecAndValidation() != 0
         || TestCommandProcessorPolicyBoundaries() != 0
         || TestReservedFlagsConsumeCompleteFramedPacket() != 0
         || TestDuplicateSubmissionTokensSameContext() != 0

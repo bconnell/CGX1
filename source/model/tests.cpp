@@ -5,7 +5,85 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
+
+namespace {
+
+template<class Exception, class Function>
+bool Rejects(Function&& fn)
+{
+    try { (void)fn(); }
+    catch (const Exception&) { return true; }
+    return false;
+}
+
+void TestInvalidAndExtremeInputs()
+{
+    using namespace cgx1;
+    const auto maxInt = std::numeric_limits<int>::max();
+    const auto max = std::numeric_limits<double>::max();
+    const auto tiny = std::numeric_limits<double>::min();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    const auto inf = std::numeric_limits<double>::infinity();
+
+    for (const auto count : {TotalRasterPartitions, TotalRopLanes})
+    {
+        CGX1_TEST_CHECK(count(maxInt, 1) == maxInt);
+        CGX1_TEST_CHECK(count(1, maxInt) == maxInt);
+        CGX1_TEST_CHECK(count(maxInt, 0) == 0);
+        CGX1_TEST_CHECK(count(0, maxInt) == 0);
+        CGX1_TEST_CHECK(Rejects<std::overflow_error>([&] { return count(maxInt, 2); }));
+        CGX1_TEST_CHECK(Rejects<std::overflow_error>([&] { return count(2, maxInt); }));
+        CGX1_TEST_CHECK(Rejects<std::overflow_error>([&] { return count(50000, 50000); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return count(-1, 1); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return count(1, -1); }));
+    }
+    for (const auto value : {-1.0, 0.0, nan, inf, -inf})
+    {
+        CGX1_TEST_CHECK(!FitsTargetEnvelope({value, kTargetHeightMm, kTargetThicknessMm}));
+        CGX1_TEST_CHECK(!FitsTargetEnvelope({kTargetLengthMm, value, kTargetThicknessMm}));
+        CGX1_TEST_CHECK(!FitsTargetEnvelope({kTargetLengthMm, kTargetHeightMm, value}));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return CoolantRiseC(360, value); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return PeakFp32PerWatt(143.36, value); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return TexturePeakGtex(100, 4, value); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return FabricReadHeadroom(value, 6.6); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return FabricReadHeadroom(7.2, value); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return Fp32PeakTflops(25600, value); }));
+    }
+    for (const auto value : {-1.0, nan, inf, -inf})
+    {
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return CoolantRiseC(value, 1.5); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return PeakFp32PerWatt(value, 360); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] { return Fp32PeakTflops(value, 2.8); }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] {
+            return EstimatedJunctionC({360, 1.5, 35, value, .04});
+        }));
+        CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] {
+            return EstimatedJunctionC({360, 1.5, 35, .085, value});
+        }));
+    }
+    CGX1_TEST_CHECK(Rejects<std::invalid_argument>([&] {
+        return EstimatedJunctionC({360, 1.5, nan, .085, .04});
+    }));
+    CGX1_TEST_CHECK(EstimatedJunctionC({0, 1.5, -20, 0, 0}) == -20);
+    CGX1_TEST_CHECK(CoolantRiseC(0, 1.5) == 0.0);
+    CGX1_TEST_CHECK(PeakFp32PerWatt(0, 360) == 0.0);
+    CGX1_TEST_CHECK(Fp32PeakTflops(0, 2.8) == 0.0);
+    CGX1_TEST_CHECK(std::isfinite(Fp32PeakTflops(max, 1.0)));
+    const auto extremeFlowRise = CoolantRiseC(max, max);
+    CGX1_TEST_CHECK(extremeFlowRise > 0.014 && extremeFlowRise < 0.015);
+    CGX1_TEST_CHECK(Rejects<std::overflow_error>([&] { return Fp32PeakTflops(max, max); }));
+    CGX1_TEST_CHECK(Rejects<std::overflow_error>([&] { return TexturePeakGtex(100, 4, max); }));
+    CGX1_TEST_CHECK(Rejects<std::overflow_error>([&] { return FabricReadHeadroom(max, tiny); }));
+    CGX1_TEST_CHECK(Rejects<std::overflow_error>([&] { return CoolantRiseC(max, tiny); }));
+    CGX1_TEST_CHECK(Rejects<std::overflow_error>([&] { return PeakFp32PerWatt(max, tiny); }));
+    CGX1_TEST_CHECK(Rejects<std::overflow_error>([&] {
+        return EstimatedJunctionC({max, max, 35, 2, 2});
+    }));
+}
+
+} // namespace
 
 int main()
 {
@@ -73,6 +151,7 @@ int main()
     }
     CGX1_TEST_CHECK(rejectedZeroPower);
 
+    TestInvalidAndExtremeInputs();
     std::cout << "CGX 1 analytical model checks passed.\n";
     return 0;
 }
